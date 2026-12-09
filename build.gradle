@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application' version '9.5.3'
+}
+
+// Passed by CI: -PsyncthingVersion=2.2.0 -PwrapperRevision=0
+def stVersion = providers.gradleProperty('syncthingVersion').getOrElse('0.0.0')
+def wrapperRevision = providers.gradleProperty('wrapperRevision').getOrElse('0').toInteger()
+def (stMajor, stMinor, stPatch) = stVersion.tokenize('.').collect { it.toInteger() }
+
+def keystore = System.getenv('SIGNING_KEYSTORE')
+
+android {
+    namespace = 'syncthing.kiss'
+    compileSdk = 36
+
+    defaultConfig {
+        // Never change this after the first public release: Android treats it as a different app.
+        applicationId = 'io.github.io26.syncthingkiss'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = stMajor * 1_000_000 + stMinor * 10_000 + stPatch * 100 + wrapperRevision
+        versionName = wrapperRevision == 0 ? stVersion : "$stVersion-$wrapperRevision"
+    }
+
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile = file(keystore)
+                storePassword = System.getenv('SIGNING_KEYSTORE_PASSWORD')
+                keyAlias = System.getenv('SIGNING_KEY_ALIAS')
+                keyPassword = System.getenv('SIGNING_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            // Without a release key (local builds, pull requests) fall back to the debug key.
+            signingConfig = keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    packaging {
+        // The syncthing executable must be extracted to nativeLibraryDir to be runnable.
+        jniLibs.useLegacyPackaging = true
+        // Already stripped by build-syncthing.sh.
+        jniLibs.keepDebugSymbols.add('**/libsyncthing.so')
+    }
+}

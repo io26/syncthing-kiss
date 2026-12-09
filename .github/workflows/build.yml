@@ -1,0 +1,133 @@
+name: Build
+
+on:
+  # Daily: release any new stable syncthing version.
+  schedule:
+    - cron: '17 4 * * *'
+  # Manual: (re)build a given version, e.g. after changing the app itself.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Syncthing tag, e.g. v2.2.0 (empty = latest stable)
+        required: false
+      revision:
+        description: App revision; bump it to re-release the same syncthing version with app changes
+        default: '0'
+  # Pushes and pull requests: build only, nothing is published.
+  push:
+  pull_request:
+
+permissions:
+  contents: write  # create releases
+  actions: write   # keep the schedule enabled, see below
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      publish: ${{ steps.plan.outputs.publish }}
+      version: ${{ steps.plan.outputs.version }}
+      revision: ${{ steps.plan.outputs.revision }}
+      tag: ${{ steps.plan.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - id: plan
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_REVISION: ${{ inputs.revision }}
+        run: |
+          # "Latest" release on GitHub excludes release candidates.
+          version=${INPUT_VERSION:-$(gh release view -R syncthing/syncthing --json tagName -q .tagName)}
+          revision=${INPUT_REVISION:-0}
+          if ! [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $revision =~ ^[0-9]{1,2}$ ]]; then
+            echo "::error::Bad version '$version' or revision '$revision'"; exit 1
+          fi
+          tag=$version
+          [ "$revision" = 0 ] || tag=$version-$revision
+
+          build=true publish=false
+          case $GITHUB_EVENT_NAME in
+            schedule)
+              if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+                build=false
+              else
+                publish=true
+              fi ;;
+            workflow_dispatch) publish=true ;;
+          esac
+          echo "syncthing $version, revision $revision, tag $tag: build=$build publish=$publish"
+          printf '%s\n' "version=$version" "revision=$revision" "tag=$tag" "build=$build" "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      # GitHub disables scheduled workflows after 60 days without commits.
+      - if: github.event_name == 'schedule'
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/enable"
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      REVISION: ${{ needs.check.outputs.revision }}
+      TAG: ${{ needs.check.outputs.tag }}
+      PUBLISH: ${{ needs.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/checkout@v7
+        with:
+          repository: syncthing/syncthing
+          ref: ${{ needs.check.outputs.version }}
+          path: syncthing-src
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: syncthing-src/go.mod
+          cache-dependency-path: syncthing-src/go.sum
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Build syncthing
+        run: ./build-syncthing.sh syncthing-src "$VERSION"
+
+      - name: Set up signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "SIGNING_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          elif [ "$PUBLISH" = true ]; then
+            echo "::error::The KEYSTORE_BASE64 secret is not set; refusing to publish a debug-signed APK"; exit 1
+          fi
+
+      - name: Build APK
+        env:
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew assembleRelease -PsyncthingVersion="${VERSION#v}" -PwrapperRevision="$REVISION"
+          mv build/outputs/apk/release/*.apk "syncthing-kiss-$TAG.apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: syncthing-kiss-${{ needs.check.outputs.tag }}
+          path: syncthing-kiss-*.apk
+
+      - name: Publish release
+        if: needs.check.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" "syncthing-kiss-$TAG.apk" \
+            --target "$GITHUB_SHA" \
+            --title "Syncthing $TAG" \
+            --notes "Unmodified [Syncthing $VERSION](https://github.com/syncthing/syncthing/releases/tag/$VERSION) for Android."

@@ -1,0 +1,10 @@
+.gradle/
+build/
+local.properties
+*.jks
+*.keystore
+/src/main/jniLibs/
+/syncthing-src/
+.idea/
+*.iml
+*.b64
