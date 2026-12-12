@@ -34,16 +34,29 @@ The trade-offs are deliberate:
 Use [Obtainium](https://github.com/ImranR98/Obtainium): add this repository's URL as an app.
 Alternatively, download the APK from [Releases](../../releases).
 
+Releases are signed with this certificate; you can check it with [AppVerifier](https://github.com/soupslurpr/AppVerifier):
+
+```
+io.github.io26.syncthingkiss
+27:3E:97:F9:69:A7:65:0F:B3:05:65:33:80:B8:52:AF:3E:E1:5B:C6:4A:7A:E2:DD:90:E2:23:CB:02:9E:93:D2
+```
+
 On first start the app asks for:
 
 - **All files access**, so Syncthing can sync any folder. In the GUI, `~` means the shared storage root, so `~/DCIM` is `/storage/emulated/0/DCIM`.
-- **Notifications**, for the persistent "Syncthing is running" notification.
+- **Notifications**, for the persistent "Syncthing is running" notification. It is a silent one: it sits in the notification shade without a status bar icon.
 - **Unrestricted battery use**, so Android doesn't suspend syncing in the background.
 
 Each permission is requested only once. If you decline one, grant it later in Android's app settings.
 
 Syncthing starts at boot and keeps running until you choose *Actions → Shutdown* in the GUI.
 Opening the app starts it again.
+After a reboot, give it a minute: Android delivers the boot event to apps one after another, so the start can take 20 seconds or more after unlocking.
+
+Don't run another Syncthing app at the same time: both would need the same ports (8384 for the GUI, 22000 for syncing).
+Uninstalling an app deletes its Syncthing identity, so the next install gets a new device ID that you pair again.
+
+Tested on a Pixel 9 with Android 17.
 
 ## How it works
 
