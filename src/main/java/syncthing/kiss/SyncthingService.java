@@ -55,21 +55,22 @@ public class SyncthingService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(CHANNEL, getString(R.string.app_name), NotificationManager.IMPORTANCE_MIN));
-        PendingIntent open = PendingIntent.getActivity(this, 0,
-                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        Notification notification = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(R.drawable.ic_sync)
-                .setContentTitle(getString(R.string.running))
-                .setContentIntent(open)
-                .setOngoing(true)
-                .build();
-        startForeground(1, notification);
+        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(
+                CHANNEL, getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW));
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // Posted on every start: on first launch the notification permission is
+        // granted only after the service started, and Android drops the first post.
+        PendingIntent open = PendingIntent.getActivity(this, 0,
+                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        startForeground(1, new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_sync)
+                .setContentTitle(getString(R.string.running))
+                .setContentIntent(open)
+                .setOngoing(true)
+                .build());
         if (!running) {
             running = true;
             new Thread(this::run, "syncthing").start();

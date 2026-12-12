@@ -77,12 +77,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (!SyncthingService.running) {
-            SyncthingService.start(this);
-            loadWhenReady();
-        } else if (web.getUrl() == null) {
-            loadWhenReady();
-        }
+        boolean wasRunning = SyncthingService.running;
+        SyncthingService.start(this); // also re-posts the notification
+        if (!wasRunning || web.getUrl() == null) loadWhenReady();
         askNextPermission();
     }
 
